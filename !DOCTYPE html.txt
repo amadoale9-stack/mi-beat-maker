@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Beat Maker - Secuenciador Musical</title>
+    <!-- Departamento de UI: Carga de Estilos (Tailwind CSS) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Departamento de Ingeniería de Audio: Carga de Tone.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.min.js"></script>
+    <style>
+        /* Estilos CSS clave */
+        body { font-family: 'Inter', sans-serif; background-color: #1a1a2e; }
+        .step-active { box-shadow: 0 0 10px 2px #ff6b6b; transform: scale(1.05); transition: transform 0.05s ease-out; }
+        .cell-active { background-color: #ff6b6b !important; border-color: #ff6b6b !important; box-shadow: 0 0 5px #ff6b6b; }
+        .loading-text { color: #ccc; animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    </style>
+</head>
+<body class="p-4 sm:p-8 min-h-screen flex items-center justify-center">
+
+    <div id="app" class="w-full max-w-4xl bg-gray-800 p-6 sm:p-8 rounded-xl shadow-2xl">
+        <h1 class="text-3xl sm:text-4xl font-extrabold text-white mb-2 text-center">
+            🎶 Beat Maker: Secuenciador Musical
+        </h1>
+        <p class="text-gray-400 mb-6 text-center">
+            Motorizado completamente por JavaScript y Tone.js
+        </p>
+
+        <!-- Controles de UI -->
+        <div class="flex flex-col sm:flex-row items-center justify-between gap-4 mb-8 p-4 bg-gray-700 rounded-lg">
+            <button id="togglePlay" class="w-full sm:w-auto px-6 py-3 text-lg font-bold text-white rounded-lg bg-green-600 hover:bg-green-700">
+                INICIAR (▶️)
+            </button>
+            <div class="flex items-center w-full sm:w-auto">
+                <label for="tempo" class="text-white text-md font-semibold mr-3 whitespace-nowrap">Tempo (BPM):</label>
+                <input type="number" id="tempo" value="120" min="40" max="240" class="w-20 p-2 rounded-lg bg-gray-800 text-white border border-gray-600 text-center">
+            </div>
+            <div id="audioStatus" class="text-yellow-400 font-medium loading-text">
+                Cargando motor de audio...
+            </div>
+        </div>
+
+        <!-- Contenedor del Secuenciador (La cuadrícula será llenada por JS) -->
+        <div id="sequencer-grid" class="overflow-x-auto">
+            <div id="grid-container" class="grid" style="grid-template-columns: 80px repeat(16, 1fr);">
+            </div>
+        </div>
+        
+    </div>
+
+    <!-- ******************************************************************* -->
+    <!-- ************** DEPARTAMENTO DE PROGRAMACIÓN (JAVASCRIPT) ********** -->
+    <!-- ******************************************************************* -->
+    <script>
+        // --- DEPARTAMENTO DE GESTIÓN DE DATOS ---
+        const STEPS = 16;
+        const INSTRUMENTS = [
+            { id: 'kick', name: 'BOMBO 🥁', note: 'C1' },
+            { id: 'snare', name: 'CAJA 🥁', note: 'E1' },
+            { id: 'hihat', name: 'HI-HAT 🔊', note: 'G1' }
+        ];
+        let isPlaying = false;
+        let sequencer;
+        let pattern = [
+            [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], // Kick
+            [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0], // Snare
+            [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]  // Hi-Hat
+        ];
+
+        // --- DEPARTAMENTO DE INGENIERÍA DE AUDIO (MOTOR DE SONIDO) ---
+        const drumSynth = new Tone.PolySynth(Tone.MembraneSynth, {
+            envelope: { attack: 0.01, decay: 0.4, sustain: 0.0, release: 0.05 }
+        }).toDestination();
+        const reverb = new Tone.Reverb(2).toDestination();
+        drumSynth.connect(reverb);
+
+        function initializeSequencer() {
+            sequencer = new Tone.Sequence((time, step) => {
+                updateUI(step); 
+                pattern.forEach((instrumentPattern, instrumentIndex) => {
+                    if (instrumentPattern[step]) {
+                        const instrumentData = INSTRUMENTS[instrumentIndex];
+                        drumSynth.triggerAttackRelease(instrumentData.note, "16n", time);
+                    }
+                });
+            }, Array.from({ length: STEPS }, (_, i) => i), "16n");
+
+            sequencer.loop = true;
+            sequencer.start(0);
+            Tone.Transport.bpm.value = document.getElementById('tempo').value;
+        }
+
+        // --- DEPARTAMENTO DE LÓGICA DE CONTROL (Input Handler & Main Loop) ---
+        async function togglePlayback() {
+            const button = document.getElementById('togglePlay');
+
+            // Iniciar el contexto de audio con la interacción del usuario
+            if (Tone.context.state !== 'running') {
+                await Tone.start();
+                document.getElementById('audioStatus').textContent = "Motor de Audio Activo";
+                document.getElementById('audioStatus').classList.remove('loading-text', 'text-yellow-400');
+                document.getElementById('audioStatus').classList.add('text-green-400');
+            }
+
+            if (isPlaying) {
+                Tone.Transport.stop();
+                button.textContent = 'INICIAR (▶️)';
+                button.classList.replace('bg-red-600', 'bg-green-600');
+            } else {
+                Tone.Transport.start();
+                button.textContent = 'DETENER (⏹️)';
+                button.classList.replace('bg-green-600', 'bg-red-600');
+            }
+            isPlaying = !isPlaying;
+        }
+
+        // --- DEPARTAMENTO DE INTERFAZ DE USUARIO (Renderizado Dinámico) ---
+        const gridContainer = document.getElementById('grid-container');
+        function renderGrid() {
+            INSTRUMENTS.forEach((instrument, instrumentIndex) => {
+                // Etiqueta del instrumento
+                const instrumentName = document.createElement('div');
+                instrumentName.textContent = instrument.name;
+                instrumentName.className = 'text-white font-bold p-2 flex items-center justify-start border-b border-gray-700 bg-gray-700';
+                gridContainer.appendChild(instrumentName);
+
+                // Celdas de ritmo
+                for (let step = 0; step < STEPS; step++) {
+                    const cell = document.createElement('div');
+                    cell.dataset.index = step;
+
+                    let baseClasses = 'h-10 w-full flex items-center justify-center cursor-pointer rounded-sm transition-all duration-75 border border-gray-700 hover:bg-gray-600';
+                    baseClasses += (step % 4 < 2) ? ' bg-gray-800' : ' bg-gray-750'; 
+                    cell.className = baseClasses;
+
+                    if (pattern[instrumentIndex][step]) { cell.classList.add('cell-active'); }
+
+                    // Conexión del clic a la matriz de datos
+                    cell.addEventListener('click', () => {
+                        const currentState = pattern[instrumentIndex][step];
+                        pattern[instrumentIndex][step] = currentState ? 0 : 1;
+                        cell.classList.toggle('cell-active', !currentState);
+                    });
+                    gridContainer.appendChild(cell);
+                }
+            });
+        }
+
+        function updateUI(step) {
+            const prevStep = (step - 1 + STEPS) % STEPS;
+            document.querySelectorAll(`[data-index="${prevStep}"]`).forEach(cell => cell.classList.remove('step-active'));
+            document.querySelectorAll(`[data-index="${step}"]`).forEach(cell => cell.classList.add('step-active'));
+        }
+
+        // --- PUNTO DE ENTRADA ---
+        document.getElementById('togglePlay').addEventListener('click', togglePlayback);
+        document.getElementById('tempo').addEventListener('input', (e) => {
+            Tone.Transport.bpm.value = parseInt(e.target.value);
+        });
+
+        window.onload = function () {
+            renderGrid();
+            initializeSequencer();
+        };
+
+    </script>
+</body>
+</html>
